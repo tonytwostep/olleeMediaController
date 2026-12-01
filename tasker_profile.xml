@@ -1,0 +1,232 @@
+<TaskerData sr="" dvi="1" tv="6.7.9">
+	<Profile sr="prof3" ve="2">
+		<cdate>1796069958374</cdate>
+		<clp>true</clp>
+		<edate>1796077549662</edate>
+		<flags>8</flags>
+		<id>3</id>
+		<mid0>4</mid0>
+		<nme>Ollee Media Player</nme>
+		<Event sr="con0" ve="2">
+			<code>1749119608</code>
+			<pri>0</pri>
+			<Bundle sr="arg0">
+				<Vals sr="val">
+					<com.naate.olleetasker.event.MATCH>REGEX</com.naate.olleetasker.event.MATCH>
+					<com.naate.olleetasker.event.MATCH-type>java.lang.String</com.naate.olleetasker.event.MATCH-type>
+					<com.naate.olleetasker.event.PATTERN>^(state|playpause|next|previous|volume_up|volume_down)$</com.naate.olleetasker.event.PATTERN>
+					<com.naate.olleetasker.event.PATTERN-type>java.lang.String</com.naate.olleetasker.event.PATTERN-type>
+					<com.naate.olleetasker.event.TYPE>MESSAGE</com.naate.olleetasker.event.TYPE>
+					<com.naate.olleetasker.event.TYPE-type>java.lang.String</com.naate.olleetasker.event.TYPE-type>
+					<com.naate.olleetasker.event.VERSION>1</com.naate.olleetasker.event.VERSION>
+					<com.naate.olleetasker.event.VERSION-type>java.lang.Integer</com.naate.olleetasker.event.VERSION-type>
+					<com.twofortyfouram.locale.intent.extra.BLURB>Message matches regex "^(state|playpause|next|previous|volume_up|volume_down)$"</com.twofortyfouram.locale.intent.extra.BLURB>
+					<com.twofortyfouram.locale.intent.extra.BLURB-type>java.lang.String</com.twofortyfouram.locale.intent.extra.BLURB-type>
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr=""&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES0&gt;%ollee_event
+Event
+message, connected or disconnected&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES0&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES1&gt;%ollee_address
+Watch address
+Address of the watch&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES1&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES2&gt;%ollee_message
+Message
+Message from the watch, as text (one character per byte)&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES2&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES3&gt;%ollee_hex
+Message (hex)
+Message from the watch, as hex&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES3&gt;&lt;/StringArray&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES>
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>
+					<net.dinglisch.android.tasker.subbundled>true</net.dinglisch.android.tasker.subbundled>
+					<net.dinglisch.android.tasker.subbundled-type>java.lang.Boolean</net.dinglisch.android.tasker.subbundled-type>
+				</Vals>
+			</Bundle>
+			<Str sr="arg1" ve="3">com.naate.olleetasker</Str>
+			<Str sr="arg2" ve="3">com.naate.olleetasker.EventEditActivity</Str>
+			<Int sr="arg3" val="1"/>
+		</Event>
+	</Profile>
+	<Task sr="task4">
+		<cdate>1796069976044</cdate>
+		<edate>1796077549662</edate>
+		<id>4</id>
+		<nme>Ollee Media Dispatch</nme>
+		<pri>6</pri>
+		<Action sr="act0" ve="7">
+			<code>547</code>
+			<Str sr="arg0" ve="3">%media_command</Str>
+			<Str sr="arg1" ve="3">%ollee_message</Str>
+			<Int sr="arg2" val="0"/>
+			<Int sr="arg3" val="0"/>
+			<Int sr="arg4" val="0"/>
+			<Int sr="arg5" val="3"/>
+			<Int sr="arg6" val="1"/>
+		</Action>
+		<Action sr="act1" ve="7">
+			<code>547</code>
+			<Str sr="arg0" ve="3">%media_reply</Str>
+			<Str sr="arg1" ve="3">error</Str>
+			<Int sr="arg2" val="0"/>
+			<Int sr="arg3" val="0"/>
+			<Int sr="arg4" val="0"/>
+			<Int sr="arg5" val="3"/>
+			<Int sr="arg6" val="1"/>
+		</Action>
+		<Action sr="act2" ve="7">
+			<code>474</code>
+			<Str sr="arg0" ve="3">/* Paste this entire file into Tasker &gt; Code &gt; Java Code (BeanShell).
+ * Input: local Tasker %media_command. Return field: %media_reply (include %).
+ * Outputs: %media_error (fixed diagnostic), %media_dispatched (0 or 1).
+ * Not an Android app, Java class, JavaScriptlet, or Java Function action.
+ */
+import android.content.ComponentName;
+import android.content.Context;
+import android.media.AudioManager;
+import android.media.VolumeProvider;
+import android.media.session.MediaController;
+import android.media.session.MediaSessionManager;
+import android.media.session.PlaybackState;
+import android.service.notification.NotificationListenerService;
+import android.view.KeyEvent;
+import java.util.List;
+
+String mediaFailure(String reason) {
+    tasker.setVariable("media_error", reason);
+    return "error";
+}
+
+String observedState(PlaybackState playback) {
+    if (playback == null) return mediaFailure("state_unavailable");
+    int state = playback.getState();
+    if (state == PlaybackState.STATE_PLAYING ||
+        state == PlaybackState.STATE_FAST_FORWARDING ||
+        state == PlaybackState.STATE_REWINDING) return "play";
+    if (state == PlaybackState.STATE_NONE ||
+        state == PlaybackState.STATE_PAUSED ||
+        state == PlaybackState.STATE_STOPPED) return "stop";
+    /* Connecting, buffering, skipping, errors: never guess play/stop. */
+    return mediaFailure("state_unavailable");
+}
+
+tasker.clearVariable("media_error");
+tasker.setVariable("media_dispatched", "0");
+try {
+    String command = tasker.getVariable("media_command");
+    if (!("state".equals(command) || "playpause".equals(command) ||
+          "next".equals(command) || "previous".equals(command) ||
+          "volume_up".equals(command) || "volume_down".equals(command))) {
+        return mediaFailure("invalid_command");
+    }
+
+    NotificationListenerService listener = tasker.getNotificationListener();
+    if (listener == null) return mediaFailure("notification_access_unavailable");
+    /* Derive Tasker's real enabled listener; never invent its class name. */
+    ComponentName component = new ComponentName(listener, listener.getClass());
+    MediaSessionManager manager = (MediaSessionManager)
+        context.getSystemService(Context.MEDIA_SESSION_SERVICE);
+    if (manager == null) return mediaFailure("media_service_unavailable");
+    List sessions = manager.getActiveSessions(component);
+    if (sessions == null) return mediaFailure("sessions_unavailable");
+    if (sessions.isEmpty()) {
+        if ("state".equals(command)) return "stop";
+        return mediaFailure("no_session");
+    }
+
+    /* Android returns priority order. Use index 0 for EVERY operation.
+     * Do not skip a broken controller and accidentally control another app.
+     */
+    MediaController controller = (MediaController) sessions.get(0);
+    if (controller == null) return mediaFailure("session_unavailable");
+    PlaybackState before = controller.getPlaybackState();
+    if ("state".equals(command)) return observedState(before);
+    if (before == null) return mediaFailure("state_unavailable");
+    long actions = before.getActions();
+    MediaController.TransportControls controls = controller.getTransportControls();
+
+    if ("playpause".equals(command)) {
+        String observed = observedState(before);
+        if ("error".equals(observed)) return "error";
+        long required = "play".equals(observed)
+            ? PlaybackState.ACTION_PAUSE : PlaybackState.ACTION_PLAY;
+        if ((actions &amp; required) != 0) {
+            if ("play".equals(observed)) controls.pause();
+            else controls.play();
+        } else if ((actions &amp; PlaybackState.ACTION_PLAY_PAUSE) != 0) {
+            boolean down = controller.dispatchMediaButtonEvent(
+                new KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+            boolean up = controller.dispatchMediaButtonEvent(
+                new KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE));
+            if (!down || !up) return mediaFailure("dispatch_failed");
+        } else return mediaFailure("unsupported_action");
+    } else if ("next".equals(command)) {
+        if ((actions &amp; PlaybackState.ACTION_SKIP_TO_NEXT) == 0)
+            return mediaFailure("unsupported_action");
+        controls.skipToNext();
+    } else if ("previous".equals(command)) {
+        if ((actions &amp; PlaybackState.ACTION_SKIP_TO_PREVIOUS) == 0)
+            return mediaFailure("unsupported_action");
+        controls.skipToPrevious();
+    } else {
+        MediaController.PlaybackInfo info = controller.getPlaybackInfo();
+        if (info == null) return mediaFailure("volume_unavailable");
+        int volumeControl = info.getVolumeControl();
+        if (volumeControl != VolumeProvider.VOLUME_CONTROL_RELATIVE &amp;&amp;
+            volumeControl != VolumeProvider.VOLUME_CONTROL_ABSOLUTE)
+            return mediaFailure("unsupported_volume");
+        int direction = "volume_up".equals(command)
+            ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+        controller.adjustVolume(direction, 0);
+    }
+    tasker.setVariable("media_dispatched", "1");
+    /* Transport requests are asynchronous. Return what is observed NOW,
+     * even if unchanged; Tasker must query state again after a short Wait.
+     */
+    return observedState(controller.getPlaybackState());
+} catch (SecurityException e) {
+    return mediaFailure("notification_access_denied");
+} catch (Exception e) {
+    /* No exception text, package names, metadata, or private content logged. */
+    return mediaFailure("media_action_failed");
+}
+</Str>
+			<Str sr="arg1" ve="3">%media_reply</Str>
+			<Int sr="arg2" val="1"/>
+		</Action>
+		<Action sr="act3" ve="7">
+			<code>2053005808</code>
+			<Bundle sr="arg0">
+				<Vals sr="val">
+					<com.naate.olleetasker.extra.ADDRESS></com.naate.olleetasker.extra.ADDRESS>
+					<com.naate.olleetasker.extra.ADDRESS-type>java.lang.String</com.naate.olleetasker.extra.ADDRESS-type>
+					<com.naate.olleetasker.extra.FORMAT>TEXT</com.naate.olleetasker.extra.FORMAT>
+					<com.naate.olleetasker.extra.FORMAT-type>java.lang.String</com.naate.olleetasker.extra.FORMAT-type>
+					<com.naate.olleetasker.extra.MESSAGE_PREFIX></com.naate.olleetasker.extra.MESSAGE_PREFIX>
+					<com.naate.olleetasker.extra.MESSAGE_PREFIX-type>java.lang.String</com.naate.olleetasker.extra.MESSAGE_PREFIX-type>
+					<com.naate.olleetasker.extra.OPERATION>SEND</com.naate.olleetasker.extra.OPERATION>
+					<com.naate.olleetasker.extra.OPERATION-type>java.lang.String</com.naate.olleetasker.extra.OPERATION-type>
+					<com.naate.olleetasker.extra.RAW_MESSAGE>true</com.naate.olleetasker.extra.RAW_MESSAGE>
+					<com.naate.olleetasker.extra.RAW_MESSAGE-type>java.lang.Boolean</com.naate.olleetasker.extra.RAW_MESSAGE-type>
+					<com.naate.olleetasker.extra.REPEAT></com.naate.olleetasker.extra.REPEAT>
+					<com.naate.olleetasker.extra.REPEAT-type>java.lang.String</com.naate.olleetasker.extra.REPEAT-type>
+					<com.naate.olleetasker.extra.TONE></com.naate.olleetasker.extra.TONE>
+					<com.naate.olleetasker.extra.TONE-type>java.lang.String</com.naate.olleetasker.extra.TONE-type>
+					<com.naate.olleetasker.extra.VALUE>%media_reply</com.naate.olleetasker.extra.VALUE>
+					<com.naate.olleetasker.extra.VALUE-type>java.lang.String</com.naate.olleetasker.extra.VALUE-type>
+					<com.naate.olleetasker.extra.VERSION>2</com.naate.olleetasker.extra.VERSION>
+					<com.naate.olleetasker.extra.VERSION-type>java.lang.Integer</com.naate.olleetasker.extra.VERSION-type>
+					<com.twofortyfouram.locale.intent.extra.BLURB>Send "%media_reply"</com.twofortyfouram.locale.intent.extra.BLURB>
+					<com.twofortyfouram.locale.intent.extra.BLURB-type>java.lang.String</com.twofortyfouram.locale.intent.extra.BLURB-type>
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES>&lt;StringArray sr=""&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES0&gt;%ollee_state
+Link state
+stopped, paused, waiting, connecting or connected&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES0&gt;&lt;_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES1&gt;%ollee_address
+Watch address
+Address of the linked watch&lt;/_array_net.dinglisch.android.tasker.RELEVANT_VARIABLES1&gt;&lt;/StringArray&gt;</net.dinglisch.android.tasker.RELEVANT_VARIABLES>
+					<net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>[Ljava.lang.String;</net.dinglisch.android.tasker.RELEVANT_VARIABLES-type>
+					<net.dinglisch.android.tasker.extras.VARIABLE_REPLACE_KEYS>com.naate.olleetasker.extra.ADDRESS com.naate.olleetasker.extra.VALUE com.naate.olleetasker.extra.TONE com.naate.olleetasker.extra.REPEAT com.naate.olleetasker.extra.MESSAGE_PREFIX</net.dinglisch.android.tasker.extras.VARIABLE_REPLACE_KEYS>
+					<net.dinglisch.android.tasker.extras.VARIABLE_REPLACE_KEYS-type>java.lang.String</net.dinglisch.android.tasker.extras.VARIABLE_REPLACE_KEYS-type>
+					<net.dinglisch.android.tasker.subbundled>true</net.dinglisch.android.tasker.subbundled>
+					<net.dinglisch.android.tasker.subbundled-type>java.lang.Boolean</net.dinglisch.android.tasker.subbundled-type>
+				</Vals>
+			</Bundle>
+			<Str sr="arg1" ve="3">com.naate.olleetasker</Str>
+			<Str sr="arg2" ve="3">com.naate.olleetasker.EditActivity</Str>
+			<Int sr="arg3" val="100"/>
+			<Int sr="arg4" val="1"/>
+		</Action>
+	</Task>
+</TaskerData>
