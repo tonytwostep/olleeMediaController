@@ -1,8 +1,8 @@
 # Ollee Media Controller (WatchFace)
 
-A low-power media-control watchface for Ollee Watch, using [Tasker](https://tasker.joaoapps.com/) and [OlleeTasker](https://github.com/cbnathanael/OlleeTasker) to control your phone's active Android media session.
+A low-power watchface for Ollee Watch to control your phone's active Android media session, using [Tasker](https://tasker.joaoapps.com/) and [OlleeTasker](https://github.com/cbnathanael/OlleeTasker).
 
-Play/pause, skip tracks, and adjust volume of your smartphone from your 80s Casio watch.
+Play/pause, skip tracks, and adjust volume of your smartphone from your 80s Casio watch!
 
 ![WatchFaceDemo](media/watchface_demo.gif)
 
