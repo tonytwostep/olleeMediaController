@@ -1,4 +1,4 @@
-# Ollee Media Controller
+# Ollee Media Controller (WatchFace)
 
 A low-power media-control watchface for Ollee Watch, using [Tasker](https://tasker.joaoapps.com/) and [OlleeTasker](https://github.com/cbnathanael/OlleeTasker) to control your phone's active Android media session. 
 
