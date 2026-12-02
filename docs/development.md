@@ -10,7 +10,7 @@ For installation and controls, see the [README](../README.md). This guide covers
 | [`tasker_profile.xml`](../tasker_profile.xml) | Tasker profile and task, including embedded Java Code. |
 | [`tests/media_control.test.cjs`](../tests/media_control.test.cjs) | Deterministic watchface regression tests. |
 
-The final watchface supplied for this project is authoritative, including its ` VOL-+` / ` VOL -` labels. It includes the play/pause stale-cache fix, but **not** the experimental startup prefetch: state fetching starts after the splash and connected screen. Tests and documentation describe that version, not later experiments from the emulator checkout.
+The final watchface supplied for this project is authoritative, including its ` VOL-+` / ` VOL -` labels. It includes the play/pause stale-cache fix and startup state prefetch during the splash. The face cannot initiate BLE connections; OlleeTasker owns the phone-side connection and auto-reconnect.
 
 ## Local environment
 
@@ -47,7 +47,7 @@ Run these commands in the separate bridge checkout, not this folder. A Homebrew 
 
 Grant the bridge its requested Bluetooth/location/notification permissions and background/battery exemption. Android 11 BLE scanning may also require location services enabled. Grant **Tasker Notification Access** separately: permission to display notifications is not permission to inspect media sessions. Keep Tasker enabled and start a player once so Android has a media session.
 
-Keep the bridge connected with auto-reconnect and, if reliable, **Request low power** enabled. This asks for lower-power BLE parameters; actual savings have not been measured. The watch uses RTC events for retries and has no continuously running millisecond polling interval. It cannot initiate a connection or switch Bluetooth on/off through the documented Forge API.
+Keep the bridge connected with auto-reconnect. **Request low power** trades message latency for lower-power connection parameters; disable it if the added latency is undesirable. The watchface cannot initiate a connection or switch Bluetooth on/off through the documented Forge API. It requests state immediately on entry when already connected, accepts replies during the splash, and requests state at splash completion if a connection arrived meanwhile.
 
 Pause the bridge before using the official Ollee app to upload the face, then close that app and resume the bridge. Optional Tasker handoff: **Application → Ollee**, enter task **Ollee: Connection → Pause link**, exit task **Resume link**. Export that extra profile separately or include it in a Tasker project; do not assume the media profile includes it.
 
@@ -81,19 +81,17 @@ An optional **Watch connected** profile can send raw `ready` and a state snapsho
 
 ## Watchface behavior and tuning
 
-The supplied final script shows `nnedia` and `ctrlr` for one second each, then `Bt con` before querying state. It ignores incoming messages during the splash. If startup prefetch is introduced later, treat it as a separate behavior change and add matching tests rather than silently mixing development versions.
+The supplied final script shows `nnedia` and `ctrlr` for one second each. When already connected, it requests state as soon as the face enters and caches replies without drawing over the splash. If the link connects during the splash, it requests state when the splash ends. It then displays the cached state or a four-frame, six-character bar (`-     `, `--    `, `---   `, `----  `) while awaiting state. A disconnected link shows `no bt`; a connected phone that does not reply keeps the loading bar and state-only retries.
 
 | Constant | Default | Meaning |
 | --- | --- | --- |
 | `SPLASH_MS` | `1000` | Duration of each title. |
-| `CONNECTED_MS` | `1000` | Connected-screen delay before the first state query. |
 | `STATE_TIMEOUT_MS` | `3000` | Initial retry interval after a state query. |
-| `PLAY_PAUSE_MS` | `3000` | Minimum play/pause feedback time before fresh-state reconciliation. |
-| `FEEDBACK_MS` | `1000` | Skip/volume feedback and follow-up query delay. |
+| `FEEDBACK_MS` | `1000` | Feedback interval for all actions, including play/pause, before the state refresh. |
 | `DOUBLE_MS` | `500` | Window for interpreting a second short press as volume. |
 | `LONG_MS` | `750` | Next/previous trigger while held, once per hold. |
 
-After play/pause feedback, the face asks for fresh state without first redrawing its cached pre-command state. This prevents the old `stop` → brief `play` → `stop` cache flash; increasing feedback alone only postponed that bug. The requested-action text remains until a valid reply arrives. Skips and volume retain their one-second feedback behavior. No request IDs exist, so arbitrarily late/out-of-order phone replies remain a protocol limitation.
+After play/pause feedback, the face asks for fresh state without first redrawing its cached pre-command state. This prevents the old `stop` → brief `play` → `stop` cache flash. The requested-action text remains until a valid reply arrives. No request IDs exist, so arbitrarily late/out-of-order phone replies remain a protocol limitation.
 
 Use only Forge globals and `Ollee` timers. Four slots are shared; one hold timer permits simultaneous buttons alongside feedback and pending taps. RTC retry events allocate no slot. Measure elapsed time with `new Date().getTime()`, not the sleep-paused button tick count. Keep hooks at top level, event subscription bits intact, and display spaces exact, including ` VOL-+` and ` VOL -`. The firmware script limit is 8158 UTF-8 bytes; the regression suite checks source size as well as behavior.
 

@@ -23,7 +23,7 @@ Hold actions fire after 750 ms, while still held. Single presses wait briefly to
 
 1. In the official Ollee app, open **Settings → Forge Apps → Load from file**. Upload [`mediaControllerFace.js`](mediaControllerFace.js) from this folder to any slot: A, B, or C.
    - This instruction may change once the Ollee Forge App Store is live.
-2. Install Ollee Watch for Tasker using its [upstream setup instructions](https://github.com/cbnathanael/OlleeTasker/blob/main/android/README.md). Select your watch, grant permissions, allow background operation, and enable auto-reconnect. Enable **Request low power** if the connection remains reliable.
+2. Install Ollee Watch for Tasker using its [upstream setup instructions](https://github.com/cbnathanael/OlleeTasker/blob/main/android/README.md). Select your watch, grant permissions, allow background operation, and enable auto-reconnect. **Request low power** is optional: leave it off for lower latency, or enable it if battery savings matter more than response time.
 3. Pause the OlleeTasker link whenever using the official Ollee app; resume it afterward. The upstream instructions explain automatic handover.
 4. Import `tasker_profile.xml` from Tasker's **Profiles** tab. Grant Tasker's requested permissions, including **Notification Access**, and allow it to run in the background.
 5. Start playback in your phone's player once, then open the watchface and wait for `play` or `stop` before using the buttons.
