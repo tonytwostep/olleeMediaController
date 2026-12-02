@@ -87,19 +87,17 @@ test('source fits the firmware byte limit', () => {
   assert.ok(Buffer.byteLength(source) <= 8158);
 });
 
-test('splash, exact spacing, connection screen and state handshake', () => {
+test('state is prefetched during the splash and displayed when it ends', () => {
   const w = watch();
   w.context.enter();
   assert.equal(w.screen, 'nnedia');
+  assert.deepEqual(w.sent, ['state']);
+  w.receive('play');
+  assert.equal(w.screen, 'nnedia', 'prefetch reply must not replace the splash');
   w.advance(1000);
   assert.equal(w.screen, 'ctrlr ');
   w.advance(1000);
-  assert.equal(w.screen, 'Bt con');
-  w.receive('ready');
-  w.advance(1000);
-  assert.deepEqual(w.sent, ['state']);
-  w.receive('stop');
-  assert.equal(w.screen, '  stop');
+  assert.equal(w.screen, ' play ');
   assert.equal(w.context.phase, 'ready');
 });
 
@@ -109,9 +107,24 @@ test('missing companion retries queries without falsely reporting no bt', () => 
   assert.ok(w.sent.length >= 5);
   assert.ok(w.sent.every(command => command === 'state'));
   assert.ok(!w.draws.includes('no bt '));
+  for (const frame of ['-     ', '--    ', '---   ', '----  ']) {
+    assert.ok(w.draws.includes(frame), `loader should show ${JSON.stringify(frame)}`);
+  }
   assert.equal(w.timers.size, 0, 'waiting uses the RTC, not high-power timers');
   w.receive('play');
   assert.equal(w.screen, ' play ');
+});
+
+test('connected state wait advances through four exact six-character frames', () => {
+  const w = watch();
+  w.context.enter();
+  assert.deepEqual(w.sent, ['state']);
+  w.advance(2000);
+  assert.equal(w.screen, '-     ');
+  for (const frame of ['--    ', '---   ', '----  ', '-     ']) {
+    w.advance(1000);
+    assert.equal(w.screen, frame);
+  }
 });
 
 test('ready recovers a missed notification subscription and late replies work', () => {
@@ -125,22 +138,45 @@ test('ready recovers a missed notification subscription and late replies work', 
   assert.equal(w.sent.length, count + 1);
 });
 
-test('disconnected startup animates, actual drop shows no bt, reconnect recovers', () => {
-  const w = watch(false); w.boot();
-  const frame = w.screen; w.advance(1000);
-  assert.notEqual(w.screen, frame);
-  w.connect(); assert.equal(w.screen, 'Bt con');
-  w.advance(1000); w.receive('stop');
+test('disconnected startup shows no bt after the splash, disconnect and reconnect recover', () => {
+  const w = watch(false);
+  w.context.enter();
+  assert.equal(w.screen, 'nnedia');
+  w.advance(1000);
+  assert.equal(w.screen, 'ctrlr ');
+  w.advance(1000);
+  assert.equal(w.screen, 'no bt ');
+  assert.deepEqual(w.sent, []);
+  w.connect();
+  assert.deepEqual(w.sent, ['state']);
+  assert.equal(w.screen, '-     ');
+  w.receive('stop');
+  assert.equal(w.screen, '  stop');
   w.disconnect(); assert.equal(w.screen, 'no bt ');
-  w.connect(); w.advance(1000); w.receive('play');
+  w.connect(); w.receive('play');
   assert.equal(w.screen, ' play ');
+});
+
+test('connection arriving during the splash is queried as soon as the splash ends', () => {
+  const w = watch(false);
+  w.context.enter();
+  w.advance(1000);
+  assert.equal(w.screen, 'ctrlr ');
+  w.connect();
+  assert.deepEqual(w.sent, [], 'do not send from the BLE connect hook during splash');
+  w.advance(1000);
+  assert.deepEqual(w.sent, ['state']);
+  assert.notEqual(w.screen, 'no bt ');
+  w.receive('stop');
+  assert.equal(w.screen, '  stop');
 });
 
 test('both single buttons preserve toggle command and 500 ms double window', () => {
   for (const button of [0, 1]) {
     const w = watch(); w.boot(); w.receive('stop');
+    const stateCount = w.sent.filter(value => value === 'state').length;
     w.press(button); w.advance(499);
-    assert.deepEqual(w.sent, ['state']);
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount);
     w.advance(1);
     assert.equal(w.sent.at(-1), 'playpause');
     assert.equal(w.screen, ' play ');
@@ -149,6 +185,7 @@ test('both single buttons preserve toggle command and 500 ms double window', () 
     w.advance(4000); // Refresh runs on the next RTC tick after feedback.
     assert.equal(w.screen, ' play ');
     assert.equal(w.sent.at(-1), 'state');
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount + 1);
     w.receive('play');
     w.press(button); w.advance(500);
     assert.equal(w.screen, '  stop');
@@ -169,24 +206,27 @@ test('double buttons retain volume commands and feedback for one second', () => 
   }
 });
 
-test('each action sends immediately and uses its own feedback and refresh delay', () => {
-  for (const [command, display, delay] of [
-    ['playpause', '  stop', 3000],
-    ['next', '  skip', 1000],
-    ['previous', ' prev ', 1000],
-    ['volume_up', ' VOL-+', 1000],
-    ['volume_down', ' VOL -', 1000],
+test('all actions use shared feedback delay before refreshing state', () => {
+  for (const [command, display] of [
+    ['playpause', '  stop'],
+    ['next', '  skip'],
+    ['previous', ' prev '],
+    ['volume_up', ' VOL-+'],
+    ['volume_down', ' VOL -'],
   ]) {
     const w = watch(); w.boot(); w.receive('play');
+    const stateCount = w.sent.filter(value => value === 'state').length;
+    const delay = w.context.FEEDBACK_MS;
     w.context.sendAction(command, display);
     assert.equal(w.sent.at(-1), command, 'execution must not wait for feedback');
     w.receive('play');
     w.advance(delay - 1);
     assert.equal(w.screen, display);
-    assert.equal(w.sent.filter(value => value === 'state').length, 1);
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount);
     w.advance(1);
     assert.equal(w.screen, command === 'playpause' ? display : ' play ');
     assert.equal(w.sent.at(-1), 'state');
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount + 1);
     w.receive('play');
     assert.equal(w.screen, ' play ', 'fresh state still reports an ignored/unchanged action');
     assert.equal(w.sent.filter(value => value === command).length, 1);
@@ -196,9 +236,10 @@ test('each action sends immediately and uses its own feedback and refresh delay'
 test('holds fire at 750 ms without release, once only, with unchanged strings', () => {
   for (const [button, command, display] of [[0, 'next', '  skip'], [1, 'previous', ' prev ']]) {
     const w = watch(); w.boot(); w.receive('play');
+    const stateCount = w.sent.filter(value => value === 'state').length;
     w.context.button(button, 0);
     w.advance(749);
-    assert.deepEqual(w.sent, ['state']);
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount);
     w.advance(1);
     assert.equal(w.sent.at(-1), command);
     assert.equal(w.screen, display);
@@ -213,9 +254,10 @@ test('holds fire at 750 ms without release, once only, with unchanged strings', 
 test('releasing just before the hold threshold remains a single short press', () => {
   for (const button of [0, 1]) {
     const w = watch(); w.boot(); w.receive('play');
+    const stateCount = w.sent.filter(value => value === 'state').length;
     w.press(button, 749);
     w.advance(499);
-    assert.deepEqual(w.sent, ['state']);
+    assert.equal(w.sent.filter(value => value === 'state').length, stateCount);
     w.advance(1);
     assert.equal(w.sent.at(-1), 'playpause');
     w.advance(1000);
@@ -223,27 +265,29 @@ test('releasing just before the hold threshold remains a single short press', ()
   }
 });
 
-test('three-second feedback masks a slow pause without flashing the old state', () => {
+test('one-second feedback masks a slow pause without flashing the old state', () => {
   const w = watch(); w.boot(); w.receive('play');
+  const stateCount = w.sent.filter(value => value === 'state').length;
   w.press(0); w.advance(500);
   assert.equal(w.screen, '  stop');
   w.receive('play'); // Immediate snapshot still reports the old state.
-  w.advance(2200);
+  w.advance(999);
   assert.equal(w.screen, '  stop');
-  w.receive('stop'); // Player confirms pause after the old two-second window.
-  w.advance(799);
-  assert.equal(w.screen, '  stop');
-  assert.equal(w.sent.filter(value => value === 'state').length, 1);
-  w.advance(1001);
+  assert.equal(w.sent.filter(value => value === 'state').length, stateCount);
+  w.advance(1);
+  assert.equal(w.sent.filter(value => value === 'state').length, stateCount + 1);
   assert.equal(w.screen, '  stop');
   assert.equal(w.sent.at(-1), 'state');
+  w.advance(500);
+  w.receive('stop'); // Player confirms pause after the follow-up query.
+  assert.equal(w.screen, '  stop');
 });
 
 test('play/pause waits for fresh state without restoring a stale snapshot at expiry', () => {
-  for (const delay of [3000, 5000]) {
+  for (const delay of [1000, 2000]) {
     for (const [initial, updated, display] of [['play', 'stop', '  stop'], ['stop', 'play', ' play ']]) {
       const w = watch(); w.boot(); w.receive(initial);
-      w.context.PLAY_PAUSE_MS = delay;
+      w.context.FEEDBACK_MS = delay;
       w.press(0); w.advance(500);
       const firstActionDraw = w.draws.length - 1;
       w.receive(initial);
@@ -259,13 +303,14 @@ test('play/pause waits for fresh state without restoring a stale snapshot at exp
 
 test('fresh playback query accepts an immediate reply without overwriting it', () => {
   const w = watch(); w.boot(); w.receive('play');
+  const stateCount = w.sent.filter(value => value === 'state').length;
   w.context.sendAction('playpause', '  stop'); w.receive('play');
   w.host.onSend = command => { if (command === 'state') w.receive('stop'); };
-  w.advance(3000);
+  w.advance(w.context.FEEDBACK_MS);
   assert.equal(w.screen, '  stop');
   assert.equal(w.context.phase, 'ready');
   assert.equal(w.context.stateDue, 0);
-  assert.equal(w.sent.filter(value => value === 'state').length, 2);
+  assert.equal(w.sent.filter(value => value === 'state').length, stateCount + 1);
 });
 
 test('failed action is never replayed and is not confused with disconnection', () => {

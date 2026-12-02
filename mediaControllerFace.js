@@ -1,8 +1,3 @@
-// BLE media control. Phone setup: README.md; internals: docs/development.md.
-// Phone owns the connection; raw replies: ready, play, stop, error.
-// Retry state queries only, never media actions.
-
-// Timer IDs use -1 for unused; the watch has four shared slots.
 var splashTimer = -1;
 var feedbackTimer = -1;
 var holdTimer = -1;
@@ -10,25 +5,22 @@ var pressTimers = [-1, -1];
 var phase = 'off';
 var state = '  stop';
 var connectFrame = 0;
+var connectAt = -1;
 var downAt = [-1, -1];
 var pendingAt = [-1, -1];
 var stateDue = 0;
 var stateTries = 0;
 var haveState = false;
 
-// Timing knobs, all in milliseconds.
 var SPLASH_MS = 1000;
-var CONNECTED_MS = 1000;
 var STATE_TIMEOUT_MS = 3000;
-var PLAY_PAUSE_MS = 3000; // Allow playback state to settle.
-var FEEDBACK_MS = 1000; // Skips and volume.
+var FEEDBACK_MS = 1000;
 var DOUBLE_MS = 500;
 var LONG_MS = 750;
 
 var subscribe = E_BUTTONS + E_BLE_RX + E_BLE_CONNECT + E_BLE_DISCONNECT + E_CLOCK_SECOND;
 
 function show(text) {
-  // Pad right to preserve the intended leading spaces.
   Ollee.drawMain((text + '      ').slice(0, 6));
 }
 
@@ -67,8 +59,11 @@ function fail() {
 }
 
 function animateConnection() {
-  connectFrame = (connectFrame + 1) % 3;
-  show(connectFrame === 0 ? 'Bt.' : connectFrame === 1 ? 'Bt..' : 'Bt...');
+  var now = new Date().getTime();
+  if (connectAt >= 0 && now - connectAt < 1000) return;
+  connectAt = now;
+  show(connectFrame === 0 ? '-     ' : connectFrame === 1 ? '--    ' : connectFrame === 2 ? '---   ' : '----  ');
+  connectFrame = (connectFrame + 1) % 4;
 }
 
 function requestState() {
@@ -76,19 +71,24 @@ function requestState() {
     fail();
     return;
   }
-  if (!haveState) phase = 'state';
-  // Back off when the phone is connected but not answering.
+  if (!haveState && phase !== 'splash') phase = 'state';
   stateTries++;
   stateDue = new Date().getTime() + (stateTries < 4 ? STATE_TIMEOUT_MS : 10000);
   send('state');
 }
 
-function connectedScreen() {
+function startStateFetch() {
   if (phase === 'off' || phase === 'splash' || !Ollee.connected()) return;
-  stopStateWait();
-  phase = 'connected';
-  show('Bt con');
-  stateDue = new Date().getTime() + CONNECTED_MS;
+  if (haveState) {
+    phase = 'ready';
+    show(state);
+    return;
+  }
+  phase = 'state';
+  connectFrame = 0;
+  connectAt = -1;
+  animateConnection();
+  if (!stateTries) requestState();
 }
 
 function send(data) {
@@ -101,15 +101,16 @@ function send(data) {
   return false;
 }
 
-// Use the low-power RTC, not a permanently running high-power interval.
 function clock_second() {
   if (phase === 'off' || phase === 'splash') return;
   if (!Ollee.connected()) {
-    if (phase === 'connecting') animateConnection();
-    else if (phase !== 'failed') fail();
+    if (phase !== 'failed') fail();
     return;
   }
-  if (phase === 'failed' || phase === 'connecting') connectedScreen();
+  if (phase === 'failed') {
+    startStateFetch();
+    return;
+  }
   if (feedbackTimer === -1 && stateDue && new Date().getTime() >= stateDue) {
     if (stateTries) log('media state reply missing; retrying query only');
     requestState();
@@ -119,28 +120,37 @@ function clock_second() {
 
 function beginConnection() {
   splashTimer = -1;
-  phase = 'connecting';
-  if (Ollee.connected()) {
-    connectedScreen();
+  if (phase !== 'splash') return;
+  if (!Ollee.connected()) {
+    fail();
     return;
   }
+  if (haveState) {
+    phase = 'ready';
+    show(state);
+    return;
+  }
+  phase = 'state';
   connectFrame = 0;
-  show('Bt.');
+  connectAt = -1;
+  animateConnection();
+  if (!stateTries) requestState();
 }
 
 function enter() {
-  // Re-entry starts fresh, even if BLE stayed connected.
   clearTimer(splashTimer);
   stopStateWait();
   stopButtonTimers();
   splashTimer = -1;
   haveState = false;
   phase = 'splash';
+  connectAt = -1;
   state = '  stop';
   Ollee.clear();
   show('nnedia');
   splashTimer = Ollee.setTimeout("show('ctrlr'); splashTimer = Ollee.setTimeout('beginConnection()', SPLASH_MS);", SPLASH_MS);
   if (splashTimer === -1) fail();
+  else if (Ollee.connected()) requestState();
 }
 
 function exit() {
@@ -153,7 +163,7 @@ function exit() {
 }
 
 function ble_connect() {
-  connectedScreen();
+  startStateFetch();
 }
 
 function ble_disconnect() {
@@ -161,35 +171,33 @@ function ble_disconnect() {
 }
 
 function ble_rx(data) {
-  if (phase === 'off' || phase === 'splash' || !Ollee.connected()) return;
+  if (phase === 'off' || !Ollee.connected()) return;
   if (data === 'ready') {
-    // BLE connection can precede notification readiness.
-    if (phase === 'connected') return;
     requestState();
     return;
   }
   if (data === 'error') {
     log('media phone error: check Tasker notification access and media session');
     haveState = false;
-    phase = 'state';
+    if (phase !== 'splash') phase = 'state';
     stateDue = new Date().getTime() + 10000;
-    if (feedbackTimer === -1) animateConnection();
+    if (phase !== 'splash' && feedbackTimer === -1) animateConnection();
     return;
   }
   if (data !== 'play' && data !== 'stop') return;
-  // Cache replies; keep feedback and its scheduled refresh.
   var refreshDue = feedbackTimer !== -1 && stateTries === 0 ? stateDue : 0;
   stopStateWait();
   stateDue = refreshDue;
   state = data === 'play' ? ' play' : '  stop';
   haveState = true;
-  phase = 'ready';
-  if (feedbackTimer === -1) show(state);
+  if (phase !== 'splash') {
+    phase = 'ready';
+    if (feedbackTimer === -1) show(state);
+  }
 }
 
 function restoreState(fresh) {
   feedbackTimer = -1;
-  // Play/pause must not restore a cached pre-command snapshot.
   if (phase === 'ready') {
     if (fresh) requestState();
     else show(state);
@@ -207,7 +215,7 @@ function sendAction(command, display) {
     return;
   }
   show(display);
-  var delay = command === 'playpause' ? PLAY_PAUSE_MS : FEEDBACK_MS;
+  var delay = FEEDBACK_MS;
   // Arm first so immediate replies cannot erase feedback.
   clearTimer(feedbackTimer);
   feedbackTimer = Ollee.setTimeout(command === 'playpause' ? 'restoreState(true)' : 'restoreState()', delay);
